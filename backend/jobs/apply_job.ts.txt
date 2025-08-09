@@ -1,0 +1,57 @@
+import { api, APIError } from "encore.dev/api";
+import { jobsDB } from "./db";
+import type { JobApplication } from "./types";
+
+interface ApplyJobRequest {
+  job_id: number;
+  applicant_name: string;
+  applicant_email: string;
+  resume_url?: string;
+  cover_letter?: string;
+}
+
+interface ApplyJobResponse {
+  application: JobApplication;
+}
+
+// Creates a new job application for a specific job listing.
+export const applyJob = api<ApplyJobRequest, ApplyJobResponse>(
+  { expose: true, method: "POST", path: "/jobs/apply" },
+  async (req) => {
+    // Check if job exists and is active
+    const job = await jobsDB.queryRow`
+      SELECT id FROM jobs WHERE id = ${req.job_id} AND active = true
+    `;
+    
+    if (!job) {
+      throw APIError.notFound("job not found or inactive");
+    }
+
+    // Check if user already applied
+    const existingApplication = await jobsDB.queryRow`
+      SELECT id FROM job_applications 
+      WHERE job_id = ${req.job_id} AND applicant_email = ${req.applicant_email}
+    `;
+
+    if (existingApplication) {
+      throw APIError.alreadyExists("you have already applied to this job");
+    }
+
+    // Create application
+    const application = await jobsDB.queryRow<JobApplication>`
+      INSERT INTO job_applications (
+        job_id, applicant_name, applicant_email, resume_url, cover_letter
+      ) VALUES (
+        ${req.job_id}, ${req.applicant_name}, ${req.applicant_email}, 
+        ${req.resume_url}, ${req.cover_letter}
+      )
+      RETURNING *
+    `;
+
+    if (!application) {
+      throw APIError.internal("failed to create application");
+    }
+
+    return { application };
+  }
+);

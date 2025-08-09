@@ -1,0 +1,69 @@
+import { api } from "encore.dev/api";
+import { jobsDB } from "./db";
+
+interface SustainabilityStats {
+  total_jobs: number;
+  remote_jobs: number;
+  carbon_neutral_companies: number;
+  total_carbon_reduction: number;
+  avg_sustainability_score: number;
+  top_certifications: Array<{ certification: string; count: number }>;
+}
+
+// Retrieves platform-wide sustainability statistics.
+export const getSustainabilityStats = api<void, SustainabilityStats>(
+  { expose: true, method: "GET", path: "/sustainability/stats" },
+  async () => {
+    // Get basic job stats
+    const jobStats = await jobsDB.queryRow<{
+      total_jobs: string;
+      remote_jobs: string;
+      total_carbon_reduction: string;
+    }>`
+      SELECT 
+        COUNT(*) as total_jobs,
+        COUNT(*) FILTER (WHERE remote = true) as remote_jobs,
+        COALESCE(SUM(carbon_footprint_reduction), 0) as total_carbon_reduction
+      FROM jobs 
+      WHERE active = true
+    `;
+
+    // Get company stats
+    const companyStats = await jobsDB.queryRow<{
+      carbon_neutral_companies: string;
+      avg_sustainability_score: string;
+    }>`
+      SELECT 
+        COUNT(*) FILTER (WHERE carbon_neutral = true) as carbon_neutral_companies,
+        COALESCE(AVG(sustainability_score), 0) as avg_sustainability_score
+      FROM companies
+    `;
+
+    // Get top certifications
+    const certificationRows = await jobsDB.queryAll<{
+      certification: string;
+      count: string;
+    }>`
+      SELECT 
+        unnest(certifications) as certification,
+        COUNT(*) as count
+      FROM companies
+      WHERE certifications IS NOT NULL AND array_length(certifications, 1) > 0
+      GROUP BY certification
+      ORDER BY count DESC
+      LIMIT 5
+    `;
+
+    return {
+      total_jobs: parseInt(jobStats?.total_jobs || "0"),
+      remote_jobs: parseInt(jobStats?.remote_jobs || "0"),
+      carbon_neutral_companies: parseInt(companyStats?.carbon_neutral_companies || "0"),
+      total_carbon_reduction: parseInt(jobStats?.total_carbon_reduction || "0"),
+      avg_sustainability_score: parseFloat(companyStats?.avg_sustainability_score || "0"),
+      top_certifications: certificationRows.map(row => ({
+        certification: row.certification,
+        count: parseInt(row.count)
+      }))
+    };
+  }
+);

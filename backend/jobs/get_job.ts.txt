@@ -1,0 +1,73 @@
+import { api, APIError } from "encore.dev/api";
+import { jobsDB } from "./db";
+import type { JobWithCompany } from "./types";
+
+interface GetJobParams {
+  id: number;
+}
+
+// Retrieves a specific job listing by ID.
+export const getJob = api<GetJobParams, JobWithCompany>(
+  { expose: true, method: "GET", path: "/jobs/:id" },
+  async ({ id }) => {
+    const query = `
+      SELECT 
+        j.*,
+        c.name as company_name,
+        c.description as company_description,
+        c.website as company_website,
+        c.logo_url as company_logo_url,
+        c.sustainability_score as company_sustainability_score,
+        c.certifications as company_certifications,
+        c.carbon_neutral as company_carbon_neutral,
+        c.remote_friendly as company_remote_friendly,
+        c.created_at as company_created_at,
+        c.updated_at as company_updated_at
+      FROM jobs j
+      JOIN companies c ON j.company_id = c.id
+      WHERE j.id = $1 AND j.active = true
+    `;
+
+    const row = await jobsDB.rawQueryRow(query, id);
+    
+    if (!row) {
+      throw APIError.notFound("job not found");
+    }
+
+    return {
+      id: row.id,
+      company_id: row.company_id,
+      title: row.title,
+      description: row.description,
+      requirements: row.requirements,
+      benefits: row.benefits,
+      salary_min: row.salary_min,
+      salary_max: row.salary_max,
+      currency: row.currency,
+      job_type: row.job_type,
+      location: row.location,
+      remote: row.remote,
+      industry: row.industry,
+      experience_level: row.experience_level,
+      sustainability_impact: row.sustainability_impact,
+      carbon_footprint_reduction: row.carbon_footprint_reduction,
+      active: row.active,
+      featured: row.featured,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      company: {
+        id: row.company_id,
+        name: row.company_name,
+        description: row.company_description,
+        website: row.company_website,
+        logo_url: row.company_logo_url,
+        sustainability_score: row.company_sustainability_score,
+        certifications: row.company_certifications || [],
+        carbon_neutral: row.company_carbon_neutral,
+        remote_friendly: row.company_remote_friendly,
+        created_at: row.company_created_at,
+        updated_at: row.company_updated_at,
+      }
+    };
+  }
+);

@@ -1,0 +1,42 @@
+import { api } from "encore.dev/api";
+import { jobsDB } from "./db";
+import type { Company } from "./types";
+
+interface CreateCompanyRequest {
+  name: string;
+  description?: string;
+  website?: string;
+  logo_url?: string;
+  sustainability_score?: number;
+  certifications?: string[];
+  carbon_neutral?: boolean;
+  remote_friendly?: boolean;
+}
+
+interface CreateCompanyResponse {
+  company: Company;
+}
+
+// Creates a new company profile.
+export const createCompany = api<CreateCompanyRequest, CreateCompanyResponse>(
+  { expose: true, method: "POST", path: "/companies" },
+  async (req) => {
+    const company = await jobsDB.queryRow<Company>`
+      INSERT INTO companies (
+        name, description, website, logo_url, sustainability_score, 
+        certifications, carbon_neutral, remote_friendly
+      ) VALUES (
+        ${req.name}, ${req.description}, ${req.website}, ${req.logo_url},
+        ${req.sustainability_score || 0}, ${req.certifications || []},
+        ${req.carbon_neutral || false}, ${req.remote_friendly || false}
+      )
+      RETURNING *
+    `;
+
+    if (!company) {
+      throw new Error("Failed to create company");
+    }
+
+    return { company };
+  }
+);

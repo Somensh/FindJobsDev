@@ -1,0 +1,164 @@
+import { api, Query } from "encore.dev/api";
+import { jobsDB } from "./db";
+import type { JobWithCompany, JobFilters } from "./types";
+
+interface ListJobsParams {
+  limit?: Query<number>;
+  offset?: Query<number>;
+  job_type?: Query<string>;
+  remote?: Query<boolean>;
+  industry?: Query<string>;
+  experience_level?: Query<string>;
+  min_sustainability_score?: Query<number>;
+  certifications?: Query<string>;
+  search?: Query<string>;
+  location?: Query<string>;
+}
+
+interface ListJobsResponse {
+  jobs: JobWithCompany[];
+  total: number;
+  has_more: boolean;
+}
+
+// Retrieves all active job listings with optional filtering and pagination.
+export const listJobs = api<ListJobsParams, ListJobsResponse>(
+  { expose: true, method: "GET", path: "/jobs" },
+  async (params) => {
+    const limit = params.limit || 20;
+    const offset = params.offset || 0;
+    
+    let whereConditions = ["j.active = true"];
+    let queryParams: any[] = [];
+    let paramIndex = 1;
+
+    // Build dynamic WHERE conditions based on filters
+    if (params.job_type) {
+      whereConditions.push(`j.job_type = $${paramIndex}`);
+      queryParams.push(params.job_type);
+      paramIndex++;
+    }
+
+    if (params.remote !== undefined) {
+      whereConditions.push(`j.remote = $${paramIndex}`);
+      queryParams.push(params.remote);
+      paramIndex++;
+    }
+
+    if (params.industry) {
+      whereConditions.push(`j.industry = $${paramIndex}`);
+      queryParams.push(params.industry);
+      paramIndex++;
+    }
+
+    if (params.experience_level) {
+      whereConditions.push(`j.experience_level = $${paramIndex}`);
+      queryParams.push(params.experience_level);
+      paramIndex++;
+    }
+
+    if (params.min_sustainability_score) {
+      whereConditions.push(`c.sustainability_score >= $${paramIndex}`);
+      queryParams.push(params.min_sustainability_score);
+      paramIndex++;
+    }
+
+    if (params.certifications) {
+      whereConditions.push(`$${paramIndex} = ANY(c.certifications)`);
+      queryParams.push(params.certifications);
+      paramIndex++;
+    }
+
+    if (params.search) {
+      whereConditions.push(`(j.title ILIKE $${paramIndex} OR j.description ILIKE $${paramIndex} OR c.name ILIKE $${paramIndex})`);
+      queryParams.push(`%${params.search}%`);
+      paramIndex++;
+    }
+
+    if (params.location) {
+      whereConditions.push(`j.location ILIKE $${paramIndex}`);
+      queryParams.push(`%${params.location}%`);
+      paramIndex++;
+    }
+
+    const whereClause = whereConditions.join(" AND ");
+
+    // Get total count
+    const countQuery = `
+      SELECT COUNT(*) as total
+      FROM jobs j
+      JOIN companies c ON j.company_id = c.id
+      WHERE ${whereClause}
+    `;
+    
+    const countResult = await jobsDB.rawQueryRow<{ total: string }>(countQuery, ...queryParams);
+    const total = parseInt(countResult?.total || "0");
+
+    // Get jobs with pagination
+    const jobsQuery = `
+      SELECT 
+        j.*,
+        c.name as company_name,
+        c.description as company_description,
+        c.website as company_website,
+        c.logo_url as company_logo_url,
+        c.sustainability_score as company_sustainability_score,
+        c.certifications as company_certifications,
+        c.carbon_neutral as company_carbon_neutral,
+        c.remote_friendly as company_remote_friendly,
+        c.created_at as company_created_at,
+        c.updated_at as company_updated_at
+      FROM jobs j
+      JOIN companies c ON j.company_id = c.id
+      WHERE ${whereClause}
+      ORDER BY j.featured DESC, j.created_at DESC
+      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
+    `;
+
+    queryParams.push(limit, offset);
+
+    const rows = await jobsDB.rawQueryAll(jobsQuery, ...queryParams);
+    
+    const jobs: JobWithCompany[] = rows.map((row: any) => ({
+      id: row.id,
+      company_id: row.company_id,
+      title: row.title,
+      description: row.description,
+      requirements: row.requirements,
+      benefits: row.benefits,
+      salary_min: row.salary_min,
+      salary_max: row.salary_max,
+      currency: row.currency,
+      job_type: row.job_type,
+      location: row.location,
+      remote: row.remote,
+      industry: row.industry,
+      experience_level: row.experience_level,
+      sustainability_impact: row.sustainability_impact,
+      carbon_footprint_reduction: row.carbon_footprint_reduction,
+      active: row.active,
+      featured: row.featured,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      company: {
+        id: row.company_id,
+        name: row.company_name,
+        description: row.company_description,
+        website: row.company_website,
+        logo_url: row.company_logo_url,
+        sustainability_score: row.company_sustainability_score,
+        certifications: row.company_certifications || [],
+        carbon_neutral: row.company_carbon_neutral,
+        remote_friendly: row.company_remote_friendly,
+        created_at: row.company_created_at,
+        updated_at: row.company_updated_at,
+      }
+    }));
+
+    return {
+      jobs,
+      total,
+      has_more: offset + limit < total
+    };
+  }
+);

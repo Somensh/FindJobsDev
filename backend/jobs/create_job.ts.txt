@@ -1,0 +1,64 @@
+import { api, APIError } from "encore.dev/api";
+import { jobsDB } from "./db";
+import type { Job } from "./types";
+
+interface CreateJobRequest {
+  company_id: number;
+  title: string;
+  description: string;
+  requirements?: string;
+  benefits?: string;
+  salary_min?: number;
+  salary_max?: number;
+  currency?: string;
+  job_type: 'full-time' | 'part-time' | 'contract' | 'freelance';
+  location?: string;
+  remote?: boolean;
+  industry?: string;
+  experience_level?: 'entry' | 'mid' | 'senior' | 'executive';
+  sustainability_impact?: string;
+  carbon_footprint_reduction?: number;
+  featured?: boolean;
+}
+
+interface CreateJobResponse {
+  job: Job;
+}
+
+// Creates a new job listing.
+export const createJob = api<CreateJobRequest, CreateJobResponse>(
+  { expose: true, method: "POST", path: "/jobs" },
+  async (req) => {
+    // Verify company exists
+    const company = await jobsDB.queryRow`
+      SELECT id FROM companies WHERE id = ${req.company_id}
+    `;
+    
+    if (!company) {
+      throw APIError.notFound("company not found");
+    }
+
+    const job = await jobsDB.queryRow<Job>`
+      INSERT INTO jobs (
+        company_id, title, description, requirements, benefits,
+        salary_min, salary_max, currency, job_type, location, remote,
+        industry, experience_level, sustainability_impact, 
+        carbon_footprint_reduction, featured
+      ) VALUES (
+        ${req.company_id}, ${req.title}, ${req.description}, ${req.requirements},
+        ${req.benefits}, ${req.salary_min}, ${req.salary_max}, 
+        ${req.currency || 'USD'}, ${req.job_type}, ${req.location}, 
+        ${req.remote || false}, ${req.industry}, ${req.experience_level},
+        ${req.sustainability_impact}, ${req.carbon_footprint_reduction || 0},
+        ${req.featured || false}
+      )
+      RETURNING *
+    `;
+
+    if (!job) {
+      throw APIError.internal("failed to create job");
+    }
+
+    return { job };
+  }
+);

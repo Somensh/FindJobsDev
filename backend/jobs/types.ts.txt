@@ -1,0 +1,62 @@
+export interface Company {
+  id: number;
+  name: string;
+  description?: string;
+  website?: string;
+  logo_url?: string;
+  sustainability_score: number;
+  certifications: string[];
+  carbon_neutral: boolean;
+  remote_friendly: boolean;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface Job {
+  id: number;
+  company_id: number;
+  title: string;
+  description: string;
+  requirements?: string;
+  benefits?: string;
+  salary_min?: number;
+  salary_max?: number;
+  currency: string;
+  job_type: 'full-time' | 'part-time' | 'contract' | 'freelance';
+  location?: string;
+  remote: boolean;
+  industry?: string;
+  experience_level?: 'entry' | 'mid' | 'senior' | 'executive';
+  sustainability_impact?: string;
+  carbon_footprint_reduction: number;
+  active: boolean;
+  featured: boolean;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface JobWithCompany extends Job {
+  company: Company;
+}
+
+export interface JobApplication {
+  id: number;
+  job_id: number;
+  applicant_name: string;
+  applicant_email: string;
+  resume_url?: string;
+  cover_letter?: string;
+  status: 'pending' | 'reviewed' | 'interview' | 'rejected' | 'hired';
+  applied_at: Date;
+}
+
+export interface JobFilters {
+  job_type?: string[];
+  remote?: boolean;
+  industry?: string[];
+  experience_level?: string[];
+  min_sustainability_score?: number;
+  certifications?: string[];
+  search?: string;
+  location?: string;
+}
